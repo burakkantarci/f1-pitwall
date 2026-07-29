@@ -5,6 +5,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 NAMESPACE="pitwall"
 
+# Cleanup background port-forwards on exit
+PORT_FORWARD_PIDS=()
+cleanup() {
+  for pid in "${PORT_FORWARD_PIDS[@]}"; do
+    kill "$pid" 2>/dev/null || true
+  done
+}
+trap cleanup EXIT
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -181,14 +190,19 @@ kill $PF_PID 2>/dev/null || true
 # -------------------------------------------------------------------
 # Step 11: Start port-forwarding
 # -------------------------------------------------------------------
-# Kill any existing port-forwards on these ports from a previous run
-lsof -ti:5173 2>/dev/null | xargs kill 2>/dev/null || true
-lsof -ti:3001 2>/dev/null | xargs kill 2>/dev/null || true
+# Kill any existing kubectl port-forward processes on these ports from a previous run
+pkill -f "kubectl port-forward.*5173" 2>/dev/null || true
+pkill -f "kubectl port-forward.*3001" 2>/dev/null || true
+pkill -f "kubectl port-forward.*8000" 2>/dev/null || true
 sleep 1
 
 log "Starting port-forwarding..."
 nohup kubectl port-forward -n "$NAMESPACE" svc/frontend 5173:5173 &>/dev/null &
+PORT_FORWARD_PIDS+=($!)
 nohup kubectl port-forward -n "$NAMESPACE" svc/api 3001:3001 &>/dev/null &
+PORT_FORWARD_PIDS+=($!)
+nohup kubectl port-forward -n "$NAMESPACE" svc/ingestion 8000:8000 &>/dev/null &
+PORT_FORWARD_PIDS+=($!)
 sleep 2
 
 # Verify port-forwarding is working
@@ -206,6 +220,7 @@ log "PitWall is running on minikube!"
 echo ""
 echo "  Frontend:   http://localhost:5173"
 echo "  API:        http://localhost:3001"
+echo "  Ingestion:  http://localhost:8000"
 echo ""
 echo "  kubectl get pods -n pitwall"
 echo ""
